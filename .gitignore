@@ -1,0 +1,15 @@
+# secrets
+.env
+# personal files
+data/
+REPORT.md
+PLAN.md
+*.db
+*.db-*
+# tools
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vscode/
+.idea/

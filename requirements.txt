@@ -1,0 +1,9 @@
+# Installed by setup.py into ~/.chess-coach/venv
+chess==1.11.2
+fastapi==0.168.5
+uvicorn==0.58.0
+zstandard==0.26.0
+anthropic==2.25.0
+langgraph==1.3.6
+fsrs==6.3.4
+httpx==0.29.0  # tests only
