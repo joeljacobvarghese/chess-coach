@@ -63,8 +63,22 @@ def lines(uid):
     )
 
 
+_leaks = {}
+
+
 def leaks(uid):
-    """Early mistakes in positions the player keeps reaching."""
+    """Early mistakes in positions the player keeps reaching. Kept until new games arrive."""
+    stamp = tuple(
+        db.one(
+            'select count(*) n, count(summary) s, max(end_time) t from games where user_id=?', uid
+        ).values()
+    )
+    if _leaks.get(uid, (None,))[0] != stamp:
+        _leaks[uid] = stamp, find_leaks(uid)
+    return _leaks[uid][1]
+
+
+def find_leaks(uid):
     freq = collections.Counter()
     bad = {}
     for g in db.q('select moves, color from games where user_id=?', uid):

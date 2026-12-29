@@ -21,7 +21,12 @@ create table if not exists attempts(id integer primary key, user_id int, card_id
 create table if not exists thoughts(id integer primary key, user_id int, moment_id int, text text, category text, reply text, ts real);
 create table if not exists docs(user_id int, name text, body text, ts real, primary key(user_id, name));
 create table if not exists spars(id integer primary key, user_id int, fen text, color text, rating int, result text, moves text, ts real);
+create table if not exists drills(id integer primary key, user_id int, drill text, ok int, moves int, ts real);
 """
+
+
+class Missing(Exception):
+    """Asked for something that is not there."""
 
 
 def con():

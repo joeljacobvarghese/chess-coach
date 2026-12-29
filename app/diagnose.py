@@ -7,7 +7,7 @@ import statistics as st
 import chess
 
 from . import config, db
-from .chesslib import NAME, label, line_gain, motif, phase, threat, win
+from .chesslib import label, line_gain, motif, phase, threat, win
 from .importer import base_inc
 
 VERSION = 1

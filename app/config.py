@@ -13,11 +13,11 @@ DB, PUZZLES, MAIA = (
 )
 
 
-def stockfish():
+def stockfish(home=HOME):
     exe = next(
         (
             p
-            for p in (HOME / 'stockfish').rglob('stockfish*')
+            for p in (home / 'stockfish').rglob('stockfish*')
             if p.is_file()
             and (p.suffix == '.exe' or os.access(p, os.X_OK))
             and p.suffix in ('.exe', '')

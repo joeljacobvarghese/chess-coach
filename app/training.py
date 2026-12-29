@@ -166,7 +166,7 @@ def siblings(u, key, n, themes=None, shift=0):
             pattern=t,
             because=ex,
         )
-        cid = db.run(
+        db.run(
             'insert or ignore into cards(user_id,kind,fen,theme,data,due) values(?,?,?,?,?,null)',
             u['id'],
             'sibling',
@@ -267,14 +267,32 @@ def judge(cid, step, uci):
             and see(b, mv) >= 2,
             done=True,
         )
-    loss, _, _ = engine.move_loss(c['fen'], uci)
-    return dict(ok=loss <= config.ACCEPT, done=True, loss=round(loss))
+    loss, _, after = engine.move_loss(c['fen'], uci)
+    ok = loss <= config.ACCEPT
+    r = dict(ok=ok, done=True, loss=round(loss))
+    if not ok and after[1]:
+        r['refute'] = san_line(_after(b, uci), after[1], 3)
+    return r
 
 
 def _after(b, uci):
     b = b.copy()
     b.push_uci(uci)
     return b.fen()
+
+
+def walk(fen, line):
+    """The positions along a line, so the solution can be stepped through."""
+    b = chess.Board(fen)
+    out = []
+    for u in line[:9]:
+        m = chess.Move.from_uci(u)
+        if m not in b.legal_moves:
+            break
+        san = b.san(m)
+        b.push(m)
+        out.append(dict(uci=u, san=san, fen=b.fen()))
+    return out
 
 
 def answer(cid, played=None):
@@ -288,6 +306,7 @@ def answer(cid, played=None):
         best=line[0],
         line=san_line(c['fen'], line, 8),
         text=plain(c, d),
+        steps=walk(c['fen'], line),
         url=d.get('url'),
         moment=d.get('moment'),
     )
@@ -573,3 +592,18 @@ def session(uid, fresh=False):
     )
     db.put(uid, 'session', s)
     return s
+
+
+def resume(uid, s):
+    """The session with what is left of each block, so a half-finished one carries on."""
+    if not s:
+        return None
+    tried = {
+        r['card_id']
+        for r in db.q('select card_id from attempts where user_id=? and ts>=?', uid, s['built'])
+    }
+    blocks = []
+    for b in s['blocks']:
+        left = [c for c in b.get('cards', []) if c not in tried]
+        blocks.append(dict(b, left=left, done=b['done'] or bool(b.get('cards')) and not left))
+    return dict(s, blocks=blocks)

@@ -38,11 +38,12 @@ def _names(b, squares):
     )
 
 
-def idea(fen, pv, who='It'):
-    """One sentence on what a line achieves, from the board alone."""
-    if not pv:
-        return ''
+def idea(fen, pv, reply=False):
+    """One sentence on what a line achieves, from the board alone. `reply`: it answers a mistake."""
     b = chess.Board(fen)
+    if not pv:
+        over = 'it is stalemate' if b.is_stalemate() else 'the game is a draw'
+        return f'{over}.' if reply and b.is_game_over() else ''
     us = b.turn
     m = chess.Move.from_uci(pv[0])
     s = b.san(m)
@@ -78,7 +79,9 @@ def idea(fen, pv, who='It'):
         return f'{s} wins material by force: {san_line(fen, pv, 6)}.'
     if gain == 1:
         return f'{s} wins a pawn: {san_line(fen, pv, 6)}.'
-    return f'{s} keeps the better position. The main line is {san_line(fen, pv, 6)}.'
+    if reply:
+        return f'the best reply is {san_line(fen, pv, 6)}.'
+    return f'{s} is best, though it wins nothing by force. The main line is {san_line(fen, pv, 6)}.'
 
 
 def plain(c, d):
@@ -97,7 +100,7 @@ def plain(c, d):
         b = chess.Board(c['fen'])
         p = b.san(chess.Move.from_uci(d['played']))
         b.push_uci(d['played'])
-        t += f' In the game you played {p}. Then {idea(b.fen(), d["refute"])}'
+        t += f' In the game you played {p}. Then {idea(b.fen(), d["refute"], reply=True)}'
     return t
 
 
@@ -133,7 +136,7 @@ def facts(m):
         best_line=san_line(d['fen'], d['pv'], 8),
         best_line_idea=idea(d['fen'], d['pv']),
         punishing_line=san_line(a.fen(), d['after'], 8),
-        punishing_idea=idea(a.fen(), d['after']),
+        punishing_idea=idea(a.fen(), d['after'], reply=True),
         existing_threat=idea(*[d['threat'][0], [d['threat'][1]]]) if d['threat'] else None,
         phase=d['phase'],
         seconds_spent=d['spent'],
@@ -340,9 +343,7 @@ def letter(uid):
 def chat(uid, history):
     """Free questions, answered with tools over the player's own data."""
     if not available():
-        return dict(
-            error='The chat needs Claude API access. See "AI explanations" in the README.'
-        )
+        return dict(error='The chat needs Claude API access. See "AI explanations" in the README.')
     from anthropic import beta_tool
 
     @beta_tool

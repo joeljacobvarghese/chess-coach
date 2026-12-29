@@ -1,17 +1,30 @@
+import datetime
 import json
-import threading
 import time
 from contextlib import asynccontextmanager
 from typing import Literal
 
 import chess
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import agents, coach, config, db, diagnose, engine, importer, openings, pipeline, training
+from . import (
+    agents,
+    coach,
+    config,
+    db,
+    diagnose,
+    endgames,
+    engine,
+    games,
+    importer,
+    openings,
+    pipeline,
+    training,
+)
 from .chesslib import legal, win
 
 
@@ -31,6 +44,11 @@ app.add_middleware(
 @app.exception_handler(ValueError)
 def _bad(_: Request, e):
     return JSONResponse({'detail': str(e)}, 400)
+
+
+@app.exception_handler(db.Missing)
+def _missing(_: Request, e):
+    return JSONResponse({'detail': str(e)}, 404)
 
 
 @app.middleware('http')
@@ -57,8 +75,11 @@ class Edit(BaseModel):
     hours: float = Field(ge=0.5, le=60)
 
 
+UCI = r'^[a-h][1-8][a-h][1-8][qrbn]?$'
+
+
 class Move(BaseModel):
-    uci: str = Field(pattern=r'^[a-h][1-8][a-h][1-8][qrbn]?$')
+    uci: str = Field(pattern=UCI)
     step: int = 0
 
 
@@ -84,6 +105,20 @@ class Spar(BaseModel):
     rating: int
     result: Literal['win', 'loss', 'draw', 'stopped']
     moves: list[str] = Field(max_length=600)
+
+
+class Try(BaseModel):
+    fen: str
+    uci: str = Field(pattern=UCI)
+
+
+class Drill(BaseModel):
+    moves: list[str] = Field(max_length=200)
+
+
+class Drilled(BaseModel):
+    ok: bool
+    moves: int = Field(ge=0, le=200)
 
 
 class Msg(BaseModel):
@@ -183,7 +218,7 @@ def remove(uid: int):
     user(uid)
     if pipeline.status.get(uid, {}).get('busy'):
         raise ValueError('Wait until the update has finished, then delete the profile.')
-    for t in ('games', 'moments', 'cards', 'attempts', 'thoughts', 'docs', 'spars'):
+    for t in ('games', 'moments', 'cards', 'attempts', 'thoughts', 'docs', 'spars', 'drills'):
         db.run(f'delete from {t} where user_id=?', uid)
     db.run('delete from users where id=?', uid)
     return {'ok': True}
@@ -213,7 +248,8 @@ def home(uid: int):
         user=dict(u, tc_label=importer.tc_label(u['tc'])),
         job=pipeline.status.get(uid),
         diagnosis=d,
-        session=s,
+        session=training.resume(uid, s),
+        recent=games.listing(uid, n=5)['games'],
         focus=training.focus(uid),
         due=db.one(
             'select count(*) n from cards where user_id=? and retired=0 and due<=?',
@@ -221,6 +257,7 @@ def home(uid: int):
             time.time() + 3600,
         )['n'],
         streak=streak(uid),
+        week=week(uid),
         letter=db.get(uid, 'letter'),
         tilt=tilt(uid),
     )
@@ -239,6 +276,21 @@ def streak(uid):
         n += 1
         t -= 86400
     return n
+
+
+def week(uid):
+    """Positions practised on each of the last seven days, oldest first."""
+    n = {
+        r['day']: r['n']
+        for r in db.q(
+            "select date(ts,'unixepoch','localtime') day, count(*) n from attempts where user_id=? and ts>? group by day",
+            uid,
+            time.time() - 8 * 86400,
+        )
+    }
+    today = datetime.date.today()
+    days = [today - datetime.timedelta(days=i) for i in range(6, -1, -1)]
+    return [dict(day=d.strftime('%a'), n=n.get(d.isoformat(), 0)) for d in days]
 
 
 def tilt(uid):
@@ -297,7 +349,6 @@ def get_card(cid: int):
 @app.post('/api/cards/{cid}/move')
 def card_move(cid: int, x: Move):
     card(cid)
-    c = db.one('select fen from cards where id=?', cid)
     try:
         return training.judge(cid, x.step, x.uci)
     except (AssertionError, IndexError):
@@ -320,7 +371,8 @@ def card_done(cid: int, x: Done):
 def moments(uid: int, key: str = '', reviewed: int = 0):
     user(uid)
     return db.q(
-        """select m.id, m.key, m.motif, m.loss, m.ply, m.reviewed,
+        """select m.id, m.key, m.motif, m.loss, m.ply, m.reviewed, json_extract(m.data,'$.fen') fen,
+                  json_extract(m.data,'$.move') played, g.color,
                   g.opponent, g.end_time, g.url, g.score
            from moments m join games g on g.id = m.game_id
            where m.user_id = ? and (? = '' or m.key = ?) and m.reviewed = ?
@@ -347,6 +399,8 @@ def moment(mid: int):
         date=m['end_time'],
         move=d['ply'] // 2 + 1,
         spent=d['spent'],
+        game=m['game_id'],
+        ply=d['ply'],
         url=m['url'],
         key=m['key'],
         name=diagnose.SKILLS[m['key']]['name'],
@@ -362,6 +416,70 @@ def think(mid: int, x: Think):
 @app.get('/api/moments/{mid}/progress')
 def think_progress(mid: int):
     return dict(doing=agents.progress.get(mid))
+
+
+@app.get('/api/users/{uid}/games')
+def game_list(uid: int, result: Literal['', 'won', 'lost', 'drawn'] = '', skip: int = 0):
+    user(uid)
+    return games.listing(uid, result, max(0, skip))
+
+
+@app.get('/api/users/{uid}/games/{gid}')
+def game(uid: int, gid: str):
+    user(uid)
+    return games.show(uid, gid)
+
+
+@app.post('/api/users/{uid}/games/{gid}/analyse')
+def game_analyse(uid: int, gid: str):
+    user(uid)
+    return games.analyse(uid, gid)
+
+
+@app.post('/api/try')
+def try_move(x: Try):
+    if chess.Move.from_uci(x.uci) not in board(x.fen).legal_moves:
+        raise ValueError('That move is not possible here.')
+    return games.attempt(x.fen, x.uci)
+
+
+def drill(key):
+    if key not in endgames.DRILLS:
+        raise db.Missing('That ending does not exist.')
+
+
+@app.get('/api/users/{uid}/endgames')
+def endgame_list(uid: int):
+    user(uid)
+    return endgames.listing(uid)
+
+
+@app.get('/api/endgames/{key}')
+def endgame(key: str):
+    drill(key)
+    return endgames.start(key)
+
+
+@app.post('/api/endgames/{key}/move')
+def endgame_move(key: str, x: Drill):
+    drill(key)
+    if not x.moves:
+        raise ValueError('Play a move first.')
+    return endgames.play(key, x.moves)
+
+
+@app.post('/api/endgames/{key}/hint')
+def endgame_hint(key: str, x: Drill):
+    drill(key)
+    return endgames.hint(key, x.moves)
+
+
+@app.post('/api/users/{uid}/endgames/{key}')
+def endgame_done(uid: int, key: str, x: Drilled):
+    user(uid)
+    drill(key)
+    endgames.record(uid, key, x.ok, x.moves)
+    return {'ok': True}
 
 
 @app.get('/api/users/{uid}/openings')

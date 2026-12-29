@@ -14,6 +14,13 @@ what = next((x for x in ('demo', 'benchmark') if f'--{x}' in a), None)
 cmd = (
     [f'tests.{what}', *[x for x in a if x != f'--{what}']]
     if what
-    else ['unittest', 'tests.test_app', 'tests.test_ai', 'tests.test_claims', *a]
+    else [
+        'unittest',
+        'tests.test_app',
+        'tests.test_ai',
+        'tests.test_claims',
+        'tests.test_games',
+        *a,
+    ]
 )
 sys.exit(subprocess.call([str(PY), '-m', *cmd], cwd=pathlib.Path(__file__).parent))

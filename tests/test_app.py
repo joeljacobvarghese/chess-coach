@@ -14,10 +14,8 @@ for k in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_PROFILE'):
     os.environ.pop(k, None)
 from app import config
 
-_sf = REAL / 'stockfish'
-config.stockfish = lambda: (
-    str(next(_sf.rglob('*.exe'))) if _sf.exists() else __import__('shutil').which('stockfish')
-)
+_find = config.stockfish
+config.stockfish = lambda: _find(REAL)
 if (REAL / 'puzzles.db').exists():
     config.PUZZLES = REAL / 'puzzles.db'
 import chess
@@ -50,6 +48,10 @@ class Logic(unittest.TestCase):
 
     def test_fork(self):
         self.assertEqual(L.motif('r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', ['b5c7']), 'fork')
+
+    def test_explains_a_stalemate(self):
+        self.assertEqual(coach.idea('k7/2Q5/2K5/8/8/8/8/8 b - - 0 1', [], True), 'it is stalemate.')
+        self.assertEqual(coach.idea(chess.STARTING_FEN, []), '')
 
     def test_label_mate(self):
         f = '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1'
