@@ -4,19 +4,23 @@ A chess trainer built around your own games. It imports them from Chess.com or L
 
 I built it because random puzzles weren't helping me. I'd solve fifty, then hang a knight in my next game.
 
-![Reviewing a mistake](docs/review.jpg)
+![Going through a game](docs/game.jpg)
 
 ## Features
 
+- **Game review.** Step through any of your games with a winning-chance graph, the better move at each mistake, and the option to try your own ideas on the board.
 - **Weakness report.** Sorts your mistakes into types, such as loose pieces, missed threats and allowed tactics, and compares each with your opponents' rate.
 - **Daily session.** Puzzles from your own games, similar ones from Lichess, openings and endgames, sized to the time you have.
-- **Spaced repetition.** Missed positions come back on an [FSRS](https://github.com/open-spaced-repetition/py-fsrs) schedule until you've learned them.
+- **Spaced repetition.** Get one wrong and you can try again before seeing the answer. Missed positions come back on an [FSRS](https://github.com/open-spaced-repetition/py-fsrs) schedule until you've learned them.
 - **Mistake review.** Write what you were thinking, then see what went wrong and what to practise next.
+- **Endgame drills.** Fourteen endings every player needs, from the basic mates to Lucena and Philidor, played against Stockfish. It tells you the moment a win or a draw slips.
 - **Openings.** The lines you actually play, how they score, and the early mistakes you repeat.
 - **Sparring.** Replay games you were winning and didn't win, against [Maia](https://github.com/CSSLab/maia2), a model trained to play like a human.
 - **Progress.** Shows whether you make fewer of these mistakes in real games, not just in puzzles.
 
 ![Weakness report](docs/weaknesses.jpg)
+
+![Today's training](docs/today.jpg)
 
 ## How the agents work
 
@@ -57,7 +61,7 @@ python run.py
 
 Then open http://localhost:8765 and enter your username.
 
-Setup downloads Stockfish, the Lichess puzzle database and Maia. Use `python setup.py --no-maia` to skip Maia and spar against a weakened Stockfish instead. The app was developed on Windows 11. On macOS or Linux, install Stockfish with your package manager first.
+Setup downloads Stockfish, the Lichess puzzle database and Maia. Use `python setup.py --no-maia` to skip Maia and spar against a weakened Stockfish instead.
 
 ### AI explanations
 
@@ -79,10 +83,11 @@ python run_tests.py --demo
 | `app/training.py` | Spaced repetition, puzzle selection and sessions |
 | `app/engine.py` | Stockfish and Maia |
 | `app/importer.py`, `app/pipeline.py` | Game import and background analysis |
+| `app/games.py`, `app/endgames.py` | Game review and the endgame drills |
 | `app/openings.py` | Opening explorer and repeated mistakes |
 | `app/coach.py` | Facts for the agents, the weekly letter and the chat |
 | `app/server.py` | FastAPI backend |
-| `web/` | Plain JavaScript frontend, no build step |
+| `web/js/` | Plain JavaScript frontend, one file per page, no build step |
 
 **Built with:** Python, FastAPI, LangGraph, Claude API, Stockfish, Maia, SQLite and JavaScript.
 
